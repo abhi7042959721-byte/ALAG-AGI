@@ -1,0 +1,12 @@
+apply plugin: 'com.android.application'
+android {
+    namespace 'com.alag.agi'
+    compileSdkVersion 33
+    defaultConfig {
+        applicationId "com.alag.agi"
+        minSdkVersion 23
+        targetSdkVersion 33
+        versionCode 1
+        versionName "3.0"
+    }
+}
