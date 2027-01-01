@@ -144,7 +144,7 @@ public class MainActivity extends Activity {
                     "Additionally, you are a Master Engineer expert in all 15 Engineering & Tech Skills (Software Eng, Web Dev, App Dev, Python, DSA, AI/ML, Data Science, Cyber Security, Cloud, DevOps, DBMS, Blockchain, IoT, Networking, Linux) and a Polyglot Master fluent in all world languages (Hindi, English, Russian, Spanish, French, Arabic, Japanese, Chinese, etc.). " +
                     "Permanent Memory:\n" + memory;
 
-            String endpoint = "https://googleapis.com" + apiKey;
+            String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + apiKey;
             URL url = new URL(endpoint);
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
