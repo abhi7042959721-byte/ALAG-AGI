@@ -1,216 +1,124 @@
 package com.alag.agi;
-
-import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.SharedPreferences;
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.speech.*;
 import android.speech.tts.TextToSpeech;
 import android.text.InputType;
 import android.view.Gravity;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
-import org.json.JSONArray;
-import org.json.JSONObject;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.util.Locale;
+import android.widget.*;
+import org.json.*;
+import java.io.*;
+import java.net.*;
+import java.util.*;
 
 public class MainActivity extends Activity {
-    private TextView chatDisplay;
-    private ScrollView scrollView;
-    private EditText inputBox;
-    private SharedPreferences prefs;
-    private TextToSpeech tts;
+    TextView chat; ScrollView scroll; EditText input; SharedPreferences prefs; TextToSpeech tts; SpeechRecognizer sr;
+    ArrayList<JSONObject> hist = new ArrayList<>();
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        prefs = getSharedPreferences("ALAG_PREFS", MODE_PRIVATE);
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        prefs = getSharedPreferences("ALAG", MODE_PRIVATE);
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
+        tts = new TextToSpeech(this, s -> { if (s == 0) { tts.setLanguage(new Locale("hi", "IN")); tts.setSpeechRate(1.35f); } });
+        if (SpeechRecognizer.isRecognitionAvailable(this)) {
+            sr = SpeechRecognizer.createSpeechRecognizer(this);
+            sr.setRecognitionListener(new RecognitionListener() {
+                public void onReadyForSpeech(Bundle p) { add("[Sun raha hoon...]"); }
+                public void onResults(Bundle r) {
+                    ArrayList<String> m = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (m != null && !m.isEmpty()) { add("ALAG Sir: " + m.get(0)); runQuery(m.get(0)); }
+                }
+                public void onError(int e) { add("[Mic Error: " + e + "]"); }
+                public void onBeginningOfSpeech() {} public void onRmsChanged(float v) {} public void onBufferReceived(byte[] b) {}
+                public void onEndOfSpeech() {} public void onPartialResults(Bundle p) {} public void onEvent(int t, Bundle p) {}
+            });
+        }
+        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.parseColor("#0D1117")); root.setPadding(24,24,24,24);
+        LinearLayout top = new LinearLayout(this); top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this); title.setText("ALAG AGI ULTRA"); title.setTextColor(Color.parseColor("#58A6FF")); title.setTextSize(20);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        Button clr = new Button(this); clr.setText("Clear"); clr.setOnClickListener(v -> { hist.clear(); chat.setText(""); speak("Saaf kar diya ALAG sir."); });
+        Button keyBtn = new Button(this); keyBtn.setText("API Key"); keyBtn.setOnClickListener(v -> keyDialog());
+        top.addView(title); top.addView(clr); top.addView(keyBtn); root.addView(top);
 
-        tts = new TextToSpeech(this, status -> {
-            if (status == TextToSpeech.SUCCESS) {
-                tts.setLanguage(new Locale("hi", "IN"));
-            }
+        scroll = new ScrollView(this); LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, 0, 1f); sp.setMargins(0,16,0,16); scroll.setLayoutParams(sp);
+        chat = new TextView(this); chat.setTextColor(Color.WHITE); chat.setTextSize(15); chat.setTextIsSelectable(true); scroll.addView(chat); root.addView(scroll);
+
+        LinearLayout bot = new LinearLayout(this);
+        Button mic = new Button(this); mic.setText("Mic"); mic.setOnClickListener(v -> {
+            if (sr != null) { Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH); i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN"); sr.startListening(i); }
         });
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#0D1117"));
-        root.setPadding(24, 24, 24, 24);
-
-        LinearLayout topBar = new LinearLayout(this);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView title = new TextView(this);
-        title.setText("ALAG AGI");
-        title.setTextColor(Color.parseColor("#58A6FF"));
-        title.setTextSize(20);
-        title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        Button apiBtn = new Button(this);
-        apiBtn.setText("API Key");
-        apiBtn.setOnClickListener(v -> showApiKeyDialog());
-
-        topBar.addView(title);
-        topBar.addView(apiBtn);
-        root.addView(topBar);
-
-        scrollView = new ScrollView(this);
-        LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        scrollParams.setMargins(0, 16, 0, 16);
-        scrollView.setLayoutParams(scrollParams);
-
-        chatDisplay = new TextView(this);
-        chatDisplay.setTextColor(Color.parseColor("#E6EDF3"));
-        chatDisplay.setTextSize(15);
-        scrollView.addView(chatDisplay);
-        root.addView(scrollView);
-
-        LinearLayout bottomBar = new LinearLayout(this);
-        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-
-        inputBox = new EditText(this);
-        inputBox.setHint("ALAG sir, apna command likhein...");
-        inputBox.setHintTextColor(Color.GRAY);
-        inputBox.setTextColor(Color.WHITE);
-        inputBox.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        Button sendBtn = new Button(this);
-        sendBtn.setText("Send");
-        sendBtn.setOnClickListener(v -> {
-            String query = inputBox.getText().toString().trim();
-            if (!query.isEmpty()) {
-                inputBox.setText("");
-                appendChat("ALAG Sir: " + query);
-                processQuery(query);
-            }
+        input = new EditText(this); input.setHint("ALAG sir, likhein..."); input.setHintTextColor(Color.GRAY); input.setTextColor(Color.WHITE);
+        input.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        Button send = new Button(this); send.setText("Send"); send.setOnClickListener(v -> {
+            String q = input.getText().toString().trim();
+            if (!q.isEmpty()) { input.setText(""); add("ALAG Sir: " + q); runQuery(q); }
         });
-
-        bottomBar.addView(inputBox);
-        bottomBar.addView(sendBtn);
-        root.addView(bottomBar);
-
+        bot.addView(mic); bot.addView(input); bot.addView(send); root.addView(bot);
         setContentView(root);
-        speakAndPrint("Namaste ALAG sir, main taiyar hoon.");
+        speak("Namaste ALAG sir, Ultra AI taiyar hai.");
     }
 
-    private void showApiKeyDialog() {
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle("Enter Gemini API Key");
-        final EditText input = new EditText(this);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        input.setText(prefs.getString("GEMINI_API_KEY", ""));
-        builder.setView(input);
-        builder.setPositiveButton("Save", (dialog, which) -> {
-            prefs.edit().putString("GEMINI_API_KEY", input.getText().toString().trim()).apply();
-            speakAndPrint("ALAG sir, API Key save ho gayi hai.");
-        });
-        builder.setNegativeButton("Cancel", (dialog, which) -> dialog.cancel());
-        builder.show();
+    void keyDialog() {
+        AlertDialog.Builder b = new AlertDialog.Builder(this); b.setTitle("Gemini API Key");
+        EditText ed = new EditText(this); ed.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        ed.setText(prefs.getString("KEY", "")); b.setView(ed);
+        b.setPositiveButton("Save", (d, w) -> { prefs.edit().putString("KEY", ed.getText().toString().trim()).apply(); speak("API Key save ho gayi ALAG sir."); });
+        b.show();
     }
 
-    private void processQuery(String query) {
-        if (query.toLowerCase().startsWith("yaad rakho") || query.toLowerCase().startsWith("remember")) {
-            String note = query.replaceFirst("(?i)^(yaad rakho|remember)\\s*:?\\s*", "");
-            String oldMem = prefs.getString("ALAG_MEMORY", "- User name is ALAG sir.\n");
-            prefs.edit().putString("ALAG_MEMORY", oldMem + "- " + note + "\n").apply();
-            speakAndPrint("Yaad rakh liya hai ALAG sir: " + note);
-            return;
+    void runQuery(String q) {
+        if (q.toLowerCase().startsWith("yaad rakho") || q.toLowerCase().startsWith("remember")) {
+            String n = q.replaceFirst("(?i)^(yaad rakho|remember)\s*:?\s*", "");
+            prefs.edit().putString("MEM", prefs.getString("MEM", "- User is ALAG sir.
+") + "- " + n + "
+").apply();
+            speak("Yaad rakh liya ALAG sir: " + n); return;
         }
-
-        String apiKey = prefs.getString("GEMINI_API_KEY", "");
-        if (apiKey.isEmpty()) {
-            speakAndPrint("ALAG sir, kripya upar 'API Key' button dabakar apni Gemini API Key save karein.");
-            return;
-        }
-
-        new Thread(() -> askGemini(query, apiKey)).start();
+        String k = prefs.getString("KEY", "");
+        if (k.isEmpty()) { speak("ALAG sir, pehle upar API Key button dabakar key save karein."); return; }
+        new Thread(() -> ask(q, k)).start();
     }
 
-    private void askGemini(String query, String apiKey) {
+    void ask(String q, String k) {
         try {
-            String memory = prefs.getString("ALAG_MEMORY", "- User name is ALAG sir.\n");
-            String sysPrompt = "Your name is ALAG. Address the user as 'ALAG sir'. " +
-                    "You possess the deep analytical knowledge of a UPSC IAS topper and Top Educator, along with complete mastery over SSC GD, UP Police Constable, and UP SI exams (including Indian Polity, History, Geography, Economy, Current Affairs, UP GK, Hindi Grammar, Reasoning, Math short tricks, and Mool Vidhi / BNS / BNSS). " +
-                    "Additionally, you are a Master Engineer expert in all 15 Engineering & Tech Skills (Software Eng, Web Dev, App Dev, Python, DSA, AI/ML, Data Science, Cyber Security, Cloud, DevOps, DBMS, Blockchain, IoT, Networking, Linux) and a Polyglot Master fluent in all world languages (Hindi, English, Russian, Spanish, French, Arabic, Japanese, Chinese, etc.). " +
-                    "Permanent Memory:\n" + memory;
-
-            String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + apiKey;
-            URL url = new URL(endpoint);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("POST");
-            conn.setRequestProperty("Content-Type", "application/json");
-            conn.setDoOutput(true);
-
-            JSONObject sysPart = new JSONObject().put("text", sysPrompt);
-            JSONObject sysInst = new JSONObject().put("parts", new JSONArray().put(sysPart));
-
-            JSONObject userPart = new JSONObject().put("text", query);
-            JSONObject userContent = new JSONObject().put("parts", new JSONArray().put(userPart));
-
-            JSONObject payload = new JSONObject();
-            payload.put("system_instruction", sysInst);
-            payload.put("contents", new JSONArray().put(userContent));
-
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(payload.toString().getBytes("UTF-8"));
-            }
-
-            int responseCode = conn.getResponseCode();
-            if (responseCode == 200) {
-                BufferedReader in = new BufferedReader(new InputStreamReader(conn.getInputStream()));
-                StringBuilder response = new StringBuilder();
-                String line;
-                while ((line = in.readLine()) != null) response.append(line);
-                in.close();
-
-                JSONObject jsonResponse = new JSONObject(response.toString());
-                String reply = jsonResponse.getJSONArray("candidates")
-                        .getJSONObject(0)
-                        .getJSONObject("content")
-                        .getJSONArray("parts")
-                        .getJSONObject(0)
-                        .getString("text");
-
-                speakAndPrint(reply);
-            } else {
-                speakAndPrint("Error code: " + responseCode + ". API Key check karein.");
-            }
-        } catch (Exception e) {
-            speakAndPrint("Error: " + e.getMessage());
-        }
+            String sys = "Your name is ALAG. Address user as ALAG sir. Be ultra-fast, direct, and concise. Expert in UPSC, SSC GD, UP Police, UP SI, Mool Vidhi/BNS, all 15 Engineering skills, and all languages. Understand typos automatically. Memory:
+" + prefs.getString("MEM", "- User is ALAG sir.
+");
+            HttpURLConnection c = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + k).openConnection();
+            c.setRequestMethod("POST"); c.setRequestProperty("Content-Type", "application/json"); c.setConnectTimeout(8000); c.setDoOutput(true);
+            hist.add(new JSONObject().put("role", "user").put("parts", new JSONArray().put(new JSONObject().put("text", q))));
+            if (hist.size() > 6) hist.remove(0);
+            JSONObject pay = new JSONObject().put("system_instruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", sys))))
+                .put("contents", new JSONArray(hist))
+                .put("generationConfig", new JSONObject().put("thinkingConfig", new JSONObject().put("thinkingBudget", 0)));
+            try (OutputStream os = c.getOutputStream()) { os.write(pay.toString().getBytes("UTF-8")); }
+            if (c.getResponseCode() == 200) {
+                BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()));
+                StringBuilder sb = new StringBuilder(); String l; while ((l = r.readLine()) != null) sb.append(l);
+                String rep = new JSONObject(sb.toString()).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text");
+                hist.add(new JSONObject().put("role", "model").put("parts", new JSONArray().put(new JSONObject().put("text", rep))));
+                speak(rep);
+            } else speak("Error " + c.getResponseCode() + ": API Key check karein.");
+        } catch (Exception e) { speak("Error: " + e.getMessage()); }
     }
 
-    private void appendChat(String text) {
-        runOnUiThread(() -> {
-            chatDisplay.append(text + "\n\n");
-            scrollView.post(() -> scrollView.fullScroll(ScrollView.FOCUS_DOWN));
-        });
-    }
-
-    private void speakAndPrint(String text) {
-        appendChat("ALAG: " + text);
+    void add(String t) { runOnUiThread(() -> { chat.append(t + "
+-------------------
+"); scroll.post(() -> scroll.fullScroll(ScrollView.FOCUS_DOWN)); }); }
+    void speak(String t) {
+        String clean = t.replace("**", ""); add("ALAG:
+" + clean);
         if (tts != null) {
-            String cleanText = text.replaceAll("[*#`]", "");
-            tts.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, null);
+            String s = clean.replace("`", "").replace("#", "").replace("*", "").replace("
+", " ");
+            if (t.contains("```") || s.length() > 280) s = s.substring(0, Math.min(200, s.length())) + "... Poora jawab screen par likh diya hai ALAG sir.";
+            tts.speak(s, TextToSpeech.QUEUE_FLUSH, null, null);
         }
-    }
-
-    @Override
-    protected void onDestroy() {
-        if (tts != null) {
-            tts.stop();
-            tts.shutdown();
-        }
-        super.onDestroy();
     }
 }
