@@ -95,7 +95,7 @@ public class MainActivity extends Activity {
             hist.add(new JSONObject().put("role", "user").put("parts", new JSONArray().put(new JSONObject().put("text", q))));
             if (hist.size() > 6) hist.remove(0);
             JSONObject pay = new JSONObject().put("system_instruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", sys))))
-                .put("contents", new JSONArray(hist))
+                .put("contents", new JSONArray(hist.toArray()))
                 .put("generationConfig", new JSONObject().put("thinkingConfig", new JSONObject().put("thinkingBudget", 0)));
             try (OutputStream os = c.getOutputStream()) { os.write(pay.toString().getBytes("UTF-8")); }
             if (c.getResponseCode() == 200) {
